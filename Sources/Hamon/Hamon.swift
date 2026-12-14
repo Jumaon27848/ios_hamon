@@ -29,6 +29,14 @@ public final class Hamon {
   private let deviceInfoService = HDeviceInfoService()
   private let encryptionService = HEncryptionService()
   private let eventQueue = HEventQueue()
+  /// Ad load attempts: own queue, so their volume does not delay custom events. A failed batch is put back.
+  private let adRequestQueue = HEventQueue(
+    label: "com.hamon.adrequestqueue",
+    maxEventsBeforeFlush: 50,
+    maxTimeBeforeFlush: 30,
+    maxBatchSize: 100,
+    maxQueuedEvents: 5000
+  )
   private let storage = HStorage()
   private let connectivityService = HConnectivityService()
   private let publicIPService = HPublicIPService()
@@ -54,6 +62,7 @@ public final class Hamon {
     }
     restoreState()
     setupEventQueueCallback()
+    setupAdRequestQueueCallback()
     sessionTracker.onMetricLocked = { [weak self] in
       self?.scheduleUserDataUpdate()
     }
@@ -379,9 +388,57 @@ public final class Hamon {
 #endif
   }
 
+  /// Reports an ad load attempt, successful or not, for fill rate by user, format and network.
+  /// Call it in every load callback, including retries and banner auto refresh. Attempts are sent
+  /// in batches through their own queue; a batch that fails (e.g. offline) is sent again later.
+  ///
+  /// With AppLovin MAX use ``maxAdLoaded(_:adUnitName:)`` and
+  /// ``maxAdLoadFailed(adUnitIdentifier:error:format:adUnitName:)`` instead.
+  /// - Parameters:
+  ///   - mediation: Mediation, e.g. `max`.
+  ///   - loaded: Whether the ad loaded.
+  ///   - format: One of `appopen`, `inter`, `banner`, `mrec`, `rewarded`, `native`.
+  ///   - adUnitId: Ad unit id.
+  ///   - adUnitName: Name of the ad unit, if the app knows it.
+  ///   - errorCode: Error code of a failed load.
+  ///   - errorMessage: Error message of a failed load.
+  ///   - winnerNetwork: Network that filled a successful load.
+  ///   - latencyMs: Load time in milliseconds.
+  public func logAdRequest(
+    mediation: String,
+    loaded: Bool,
+    format: String? = nil,
+    adUnitId: String? = nil,
+    adUnitName: String? = nil,
+    errorCode: Int? = nil,
+    errorMessage: String? = nil,
+    winnerNetwork: String? = nil,
+    latencyMs: Int? = nil
+  ) {
+    guard synchronized({ isInitialized }) else {
+#if DEBUG
+      debugPrint("[Hamon] ❌ SDK not initialized")
+#endif
+      return
+    }
+    let parameters: [String: Any?] = [
+      "mediation": mediation,
+      "result": loaded ? "loaded" : "failed",
+      "format": format,
+      "ad_unit_id": adUnitId,
+      "ad_unit_name": adUnitName,
+      "error_code": errorCode,
+      "error_message": errorMessage,
+      "winner_network": winnerNetwork,
+      "latency_ms": latencyMs,
+    ]
+    adRequestQueue.add(event: HAnalyticsEvent(name: "ad_request", parameters: parameters.compactMapValues { $0 }))
+  }
+
   /// Force send all buffered events
   public func flush() {
     eventQueue.flush()
+    adRequestQueue.flush()
   }
 
   /// Clear event queue without sending
@@ -515,6 +572,61 @@ public final class Hamon {
         }
       }
     }
+  }
+
+  private func setupAdRequestQueueCallback() {
+    adRequestQueue.onFlush = { [weak self] attempts in
+      guard let self = self else { return }
+
+      let (userId, networkService) = self.synchronized { (self._userId, self.networkService) }
+      guard let userId = userId, let networkService = networkService else {
+        // Not configured yet: keep them.
+        self.adRequestQueue.postpone(events: attempts, retryAfter: Hamon.adRequestRetryDelay)
+        return
+      }
+      guard let package = self.deviceInfoService.getAppleId() else { return }
+      let appVersion = self.deviceInfoService.getAppVersion()
+
+      networkService.sendAdRequests(
+        firebaseAppId: userId,
+        adRequests: attempts.map { Hamon.adRequestItem($0, package: package, appVersion: appVersion) }
+      ) { result in
+        switch result {
+        case .success:
+#if DEBUG
+          debugPrint("[Hamon] ✅ Sent \(attempts.count) ad requests")
+#endif
+        case .failure(let error):
+          self.adRequestQueue.postpone(events: attempts, retryAfter: Hamon.adRequestRetryDelay)
+#if DEBUG
+          debugPrint("[Hamon] ❌ Error sending ad requests, retry later: \(error.localizedDescription)")
+#endif
+        }
+      }
+    }
+  }
+
+  private static let adRequestRetryDelay: TimeInterval = 30
+
+  private static func adRequestItem(_ event: HAnalyticsEvent, package: String, appVersion: String?) -> HAdRequestItem {
+    let p = event.parameters
+    return HAdRequestItem(
+      uuid: event.uuid,
+      timestamp: event.timestamp,
+      package: package,
+      platform: "ios",
+      appVersion: appVersion,
+      hamonVersion: HamonConstants.libVersion,
+      mediation: p["mediation"]?.value as? String ?? "",
+      result: p["result"]?.value as? String ?? "",
+      format: p["format"]?.value as? String,
+      adUnitId: p["ad_unit_id"]?.value as? String,
+      adUnitName: p["ad_unit_name"]?.value as? String,
+      errorCode: p["error_code"]?.value as? Int,
+      errorMessage: p["error_message"]?.value as? String,
+      winnerNetwork: p["winner_network"]?.value as? String,
+      latencyMs: p["latency_ms"]?.value as? Int
+    )
   }
 
   private func updateUserDataSync() {

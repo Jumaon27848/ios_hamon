@@ -275,6 +275,44 @@ Hamon.shared.flush()
 Hamon.shared.clearQueue()
 ```
 
+### Попытки загрузки рекламы (fill rate)
+
+Сообщайте о каждой попытке загрузки рекламы, удачной или нет, из колбэков загрузки. У попыток своя очередь
+(пачки до 100 штук, раз в 30 секунд или после 50 попыток); пачка, которая не ушла (например, без сети),
+отправляется позже повторно. Доход за показы не отправляйте: его шлёт AppLovin со своих серверов.
+
+**AppLovin MAX.** Hamon не зависит от AppLovinSDK: передавайте объекты MAX как есть.
+
+```swift
+// MAAdDelegate (interstitial, rewarded, app open) и MAAdViewAdDelegate (banner, MREC)
+func didLoad(_ ad: MAAd) {
+    Hamon.shared.maxAdLoaded(ad)                                   // необязательно: adUnitName: "inter_main"
+}
+
+func didFailToLoadAd(forAdUnitIdentifier adUnitIdentifier: String, withError error: MAError) {
+    Hamon.shared.maxAdLoadFailed(adUnitIdentifier: adUnitIdentifier, error: error, format: MAAdFormat.interstitial)
+}
+```
+
+- Ставьте вызовы во все делегаты, в том числе в повторные загрузки после ошибки.
+- Баннеры и MREC с автообновлением вызывают `didLoad` / `didFailToLoadAd` на каждое обновление: вызовы
+  должны быть и там, каждое обновление — отдельная попытка.
+- `format` у `maxAdLoadFailed` необязателен: без него берётся формат последней удачной загрузки юнита,
+  до первой удачной он неизвестен. Передавайте его, когда можете.
+
+**Другая медиация:**
+
+```swift
+Hamon.shared.logAdRequest(
+    mediation: "admob",
+    loaded: false,
+    format: "inter",          // appopen, inter, banner, mrec, rewarded, native
+    adUnitId: unitId,
+    errorCode: error.code,
+    errorMessage: error.localizedDescription
+)
+```
+
 ## Обязательная конфигурация Info.plist
 
 Добавьте ваш App Store ID в `Info.plist` — **обязательно** для отправки данных пользователя:
@@ -552,7 +590,7 @@ SDK автоматически собирает:
 | `ram_total_bytes` | Установленная RAM, байты | `6442450944` |
 | `manufacturer` / `brand` | На iOS всегда `Apple` | `Apple` |
 | `storage_total` / `storage_free` | Ёмкость тома, байты | `128000000000` |
-| `hamon_version` | Версия SDK | `2.1.0` |
+| `hamon_version` | Версия SDK | `2.2.0` |
 
 Задаются хост-приложением:
 

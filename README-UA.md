@@ -275,6 +275,44 @@ Hamon.shared.flush()
 Hamon.shared.clearQueue()
 ```
 
+### Спроби завантаження реклами (fill rate)
+
+Повідомляйте про кожну спробу завантаження реклами, вдалу чи ні, з колбеків завантаження. Спроби мають власну
+чергу (пачки до 100 штук, раз на 30 секунд або після 50 спроб); пачка, яка не пішла (наприклад, без мережі),
+надсилається пізніше повторно. Дохід за покази не надсилайте: його надсилає AppLovin зі своїх серверів.
+
+**AppLovin MAX.** Hamon не залежить від AppLovinSDK: передавайте об'єкти MAX як є.
+
+```swift
+// MAAdDelegate (interstitial, rewarded, app open) і MAAdViewAdDelegate (banner, MREC)
+func didLoad(_ ad: MAAd) {
+    Hamon.shared.maxAdLoaded(ad)                                   // необов'язково: adUnitName: "inter_main"
+}
+
+func didFailToLoadAd(forAdUnitIdentifier adUnitIdentifier: String, withError error: MAError) {
+    Hamon.shared.maxAdLoadFailed(adUnitIdentifier: adUnitIdentifier, error: error, format: MAAdFormat.interstitial)
+}
+```
+
+- Ставте виклики в усі делегати, зокрема в повторні завантаження після помилки.
+- Банери та MREC з автооновленням викликають `didLoad` / `didFailToLoadAd` на кожне оновлення: виклики
+  мають бути і там, кожне оновлення — окрема спроба.
+- `format` у `maxAdLoadFailed` необов'язковий: без нього береться формат останнього вдалого завантаження юніта,
+  до першого вдалого він невідомий. Передавайте його, коли можете.
+
+**Інша медіація:**
+
+```swift
+Hamon.shared.logAdRequest(
+    mediation: "admob",
+    loaded: false,
+    format: "inter",          // appopen, inter, banner, mrec, rewarded, native
+    adUnitId: unitId,
+    errorCode: error.code,
+    errorMessage: error.localizedDescription
+)
+```
+
 ## Обов'язкова конфігурація Info.plist
 
 Додайте ваш App Store ID у `Info.plist` — **обов'язково** для надсилання даних користувача:
@@ -551,7 +589,7 @@ SDK автоматично збирає:
 | `ram_total_bytes` | Встановлена RAM, байти | `6442450944` |
 | `manufacturer` / `brand` | На iOS завжди `Apple` | `Apple` |
 | `storage_total` / `storage_free` | Місткість тому, байти | `128000000000` |
-| `hamon_version` | Версія SDK | `2.1.0` |
+| `hamon_version` | Версія SDK | `2.2.0` |
 
 Задаються хост-застосунком:
 

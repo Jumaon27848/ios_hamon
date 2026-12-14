@@ -69,6 +69,19 @@ final class HNetworkService {
     )
   }
   
+  func sendAdRequests(
+    firebaseAppId: String,
+    adRequests: [HAdRequestItem],
+    completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    performRequest(
+      endpoint: "/users/\(firebaseAppId)/ad_requests",
+      method: "POST",
+      body: HAdRequestsBatch(adRequests: adRequests),
+      completion: completion
+    )
+  }
+  
   // MARK: - Private Methods
   
   private func performRequest<T: Encodable>(

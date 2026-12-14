@@ -223,6 +223,30 @@ public struct EventsBatch: Codable {
   public let events: [HAnalyticsEvent]
 }
 
+/// Item of `POST /users/<id>/ad_requests`: an ad load attempt with its uuid and time (Unix ms).
+/// Keys go snake_case through the encoder.
+struct HAdRequestItem: Encodable {
+  let uuid: String
+  let timestamp: Int
+  let package: String
+  let platform: String
+  let appVersion: String?
+  let hamonVersion: String
+  let mediation: String
+  let result: String
+  let format: String?
+  let adUnitId: String?
+  let adUnitName: String?
+  let errorCode: Int?
+  let errorMessage: String?
+  let winnerNetwork: String?
+  let latencyMs: Int?
+}
+
+struct HAdRequestsBatch: Encodable {
+  let adRequests: [HAdRequestItem]
+}
+
 // MARK: - Network Models
 
 public struct EncryptedPayload: Codable {

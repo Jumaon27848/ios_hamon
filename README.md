@@ -277,6 +277,44 @@ Hamon.shared.flush()
 Hamon.shared.clearQueue()
 ```
 
+### Ad Load Attempts (fill rate)
+
+Report every ad load attempt, successful or not, from the load callbacks. Attempts have their own queue
+(batches of up to 100, every 30 seconds or 50 attempts); a batch that fails, e.g. offline, is sent again later.
+Do not send impression revenue: AppLovin sends it server to server.
+
+**AppLovin MAX.** Hamon does not depend on AppLovinSDK: pass the MAX objects as they are.
+
+```swift
+// MAAdDelegate (interstitial, rewarded, app open) and MAAdViewAdDelegate (banner, MREC)
+func didLoad(_ ad: MAAd) {
+    Hamon.shared.maxAdLoaded(ad)                                   // optional: adUnitName: "inter_main"
+}
+
+func didFailToLoadAd(forAdUnitIdentifier adUnitIdentifier: String, withError error: MAError) {
+    Hamon.shared.maxAdLoadFailed(adUnitIdentifier: adUnitIdentifier, error: error, format: MAAdFormat.interstitial)
+}
+```
+
+- Put the calls into every delegate, including retries after a failed load.
+- Banners and MRECs with auto refresh call `didLoad` / `didFailToLoadAd` on every refresh: keep the calls there,
+  every refresh is an attempt.
+- `format` of `maxAdLoadFailed` is optional: without it the format of the unit's last successful load is used,
+  which is unknown before the first one. Pass it when you can.
+
+**Other mediation:**
+
+```swift
+Hamon.shared.logAdRequest(
+    mediation: "admob",
+    loaded: false,
+    format: "inter",          // appopen, inter, banner, mrec, rewarded, native
+    adUnitId: unitId,
+    errorCode: error.code,
+    errorMessage: error.localizedDescription
+)
+```
+
 ## Required Info.plist Configuration
 
 Add your App Store ID to `Info.plist` — **required** for the SDK to send user data:
@@ -555,7 +593,7 @@ SDK automatically collects:
 | `ram_total_bytes` | Installed RAM, bytes | `6442450944` |
 | `manufacturer` / `brand` | Always `Apple` on iOS | `Apple` |
 | `storage_total` / `storage_free` | Volume capacity, bytes | `128000000000` |
-| `hamon_version` | SDK version | `2.1.0` |
+| `hamon_version` | SDK version | `2.2.0` |
 
 Set by the host app:
 

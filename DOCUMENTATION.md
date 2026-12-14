@@ -248,7 +248,19 @@ func add(events: [HAnalyticsEvent])           // Add multiple events
 func flush()                                    // Trigger immediate flush
 func drain() -> [HAnalyticsEvent]             // Get all events and clear
 func clear()                                    // Clear without sending
+func postpone(events:retryAfter:)              // Put failed events back in front, hold flushes for retryAfter
 ```
+
+#### Instances
+
+| Queue | Flush after | Batch | Kept at most | On failed send |
+| --- | --- | --- | --- | --- |
+| custom events (`logEvent`) | 10 events / 10 s | all | unlimited | dropped |
+| ad load attempts (`logAdRequest`, `maxAdLoaded`, `maxAdLoadFailed`) | 50 attempts / 30 s | 100 | 5000 (newest dropped) | put back, next try in 30 s |
+
+Ad load attempts go to `POST /users/<id>/ad_requests` as `{"ad_requests": [...]}`, every item with its `uuid`,
+`timestamp` (Unix ms), `package` (`AppStoreID`), `platform`, `app_version`, `hamon_version`. Both queues are in
+memory: attempts not sent before the app is killed are lost.
 
 ---
 
