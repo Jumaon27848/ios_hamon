@@ -249,6 +249,7 @@ func flush()                                    // Trigger immediate flush
 func drain() -> [HAnalyticsEvent]             // Get all events and clear
 func clear()                                    // Clear without sending
 func postpone(events:retryAfter:)              // Put failed events back in front, hold flushes for retryAfter
+func confirm(events:)                         // Take successfully sent events off the queue file (persistent queue only)
 ```
 
 #### Instances
@@ -256,11 +257,17 @@ func postpone(events:retryAfter:)              // Put failed events back in fron
 | Queue | Flush after | Batch | Kept at most | On failed send |
 | --- | --- | --- | --- | --- |
 | custom events (`logEvent`) | 10 events / 10 s | all | unlimited | dropped |
-| ad load attempts (`logAdRequest`, `maxAdLoaded`, `maxAdLoadFailed`) | 50 attempts / 30 s | 100 | 5000 (newest dropped) | put back, next try in 30 s |
+| ad load attempts (`logAdRequest`, `maxAdLoaded`, `maxAdLoadFailed`) | 50 attempts / 30 s | 100 | 5000 (newest dropped), on disk | put back, next try in 30 s |
 
 Ad load attempts go to `POST /users/<id>/ad_requests` as `{"ad_requests": [...]}`, every item with its `uuid`,
-`timestamp` (Unix ms), `package` (`AppStoreID`), `platform`, `app_version`, `hamon_version`. Both queues are in
-memory: attempts not sent before the app is killed are lost.
+`timestamp` (Unix ms), `package` (`AppStoreID`), `platform`, `app_version`, `hamon_version`.
+
+Custom events live in memory only. The ad load attempt queue is created with `persistenceFile`
+(`Application Support/Hamon/ad_requests.json`, excluded from backup): queued attempts and batches sent but not yet
+confirmed (`confirm(events:)` after a successful send, `postpone` after a failed one) are written there as JSON,
+at most every 2 s and synchronously when the app goes to background or terminates. At the next launch they are put
+in front of the queue and sent with the first flush. An attempt that reached the server but whose confirmation was
+not saved is sent again; the server side dedups by `uuid`.
 
 ---
 

@@ -281,6 +281,7 @@ Hamon.shared.clearQueue()
 
 Report every ad load attempt, successful or not, from the load callbacks. Attempts have their own queue
 (batches of up to 100, every 30 seconds or 50 attempts); a batch that fails, e.g. offline, is sent again later.
+The queue is kept on disk (up to 5000 attempts): attempts not sent before the app is closed go at the next launch.
 Do not send impression revenue: AppLovin sends it server to server.
 
 **AppLovin MAX.** Hamon does not depend on AppLovinSDK: pass the MAX objects as they are.
@@ -593,7 +594,7 @@ SDK automatically collects:
 | `ram_total_bytes` | Installed RAM, bytes | `6442450944` |
 | `manufacturer` / `brand` | Always `Apple` on iOS | `Apple` |
 | `storage_total` / `storage_free` | Volume capacity, bytes | `128000000000` |
-| `hamon_version` | SDK version | `2.2.0` |
+| `hamon_version` | SDK version | `2.2.1` |
 
 Set by the host app:
 

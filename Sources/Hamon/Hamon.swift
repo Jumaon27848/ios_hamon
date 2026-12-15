@@ -30,12 +30,16 @@ public final class Hamon {
   private let encryptionService = HEncryptionService()
   private let eventQueue = HEventQueue()
   /// Ad load attempts: own queue, so their volume does not delay custom events. A failed batch is put back.
+  /// Kept on disk, so attempts made offline are sent at the next launch if the app is closed meanwhile.
   private let adRequestQueue = HEventQueue(
     label: "com.hamon.adrequestqueue",
     maxEventsBeforeFlush: 50,
     maxTimeBeforeFlush: 30,
     maxBatchSize: 100,
-    maxQueuedEvents: 5000
+    maxQueuedEvents: 5000,
+    persistenceFile: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("Hamon", isDirectory: true)
+      .appendingPathComponent("ad_requests.json")
   )
   private let storage = HStorage()
   private let connectivityService = HConnectivityService()
@@ -584,7 +588,11 @@ public final class Hamon {
         self.adRequestQueue.postpone(events: attempts, retryAfter: Hamon.adRequestRetryDelay)
         return
       }
-      guard let package = self.deviceInfoService.getAppleId() else { return }
+      guard let package = self.deviceInfoService.getAppleId() else {
+        // Without AppStoreID nothing is sent, as with user data: drop them.
+        self.adRequestQueue.confirm(events: attempts)
+        return
+      }
       let appVersion = self.deviceInfoService.getAppVersion()
 
       networkService.sendAdRequests(
@@ -593,6 +601,7 @@ public final class Hamon {
       ) { result in
         switch result {
         case .success:
+          self.adRequestQueue.confirm(events: attempts)
 #if DEBUG
           debugPrint("[Hamon] ✅ Sent \(attempts.count) ad requests")
 #endif

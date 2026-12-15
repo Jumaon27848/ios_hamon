@@ -381,7 +381,39 @@ final class HamonTests: XCTestCase {
     
     XCTAssertFalse(flushed)
   }
-  
+
+#if canImport(UIKit)
+  /// Events queued, and those sent but not confirmed, come back in a new queue on the same file.
+  func testPersistentQueueRestoresUnsentEvents() {
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+      .appendingPathComponent("queue.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+
+    let sent = HAnalyticsEvent(name: "ad_request", parameters: ["result": "failed", "error_code": -1009])
+    let confirmed = HAnalyticsEvent(name: "ad_request", parameters: ["result": "loaded"])
+    var first: HEventQueue? = HEventQueue(maxEventsBeforeFlush: 100, persistenceFile: file)
+    first?.add(event: confirmed)
+    first?.flush()
+    first?.confirm(events: [confirmed])
+    first?.add(event: sent)
+    // Flushes (sent stays unconfirmed) and writes the file synchronously.
+    NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+    first = nil
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+
+    let restored = XCTestExpectation(description: "Restored")
+    let second = HEventQueue(maxEventsBeforeFlush: 100, persistenceFile: file)
+    second.onFlush = { events in
+      XCTAssertEqual(events.map(\.uuid), [sent.uuid])
+      XCTAssertEqual(events.first?.parameters["error_code"]?.value as? Int, -1009)
+      restored.fulfill()
+    }
+    second.flush()
+    wait(for: [restored], timeout: 2.0)
+  }
+#endif
+
   // MARK: - Integration Tests
   func testFullEventFlow() {
     let event = HAnalyticsEvent(
